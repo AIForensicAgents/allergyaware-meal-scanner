@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scale=no">
+<title>Allergy‑Aware Meal Scanner</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/alpinejs@3.13.3/dist/cdn.min.js" defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+* { font-family: 'Inter', sans-serif; }
+[x-cloak] { display: none !important; }
+.gradient-bg { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%); }
+.card-glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
+.risk-high { background: linear-gradient(135deg, #dc2626, #b91c1c); }
+.risk-medium { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.risk-low { background: linear-gradient(135deg, #10b981, #059669); }
+.risk-safe { background: linear-gradient(135deg, #06b6d4, #0891b2); }
+.pulse-scan { animation: pulse-ring 2s ease-out infinite; }
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(99,102,241,0.6); }
+  70% { box-shadow: 0 0 0 20px rgba(99,102,241,0); }
+  100% { box-shadow: 0 0 0 0 rgba(99,102,241,0); }
+}
+.shimmer { background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.fade-in { animation: fadeIn 0.4s ease-out; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.slide-up { animation: slideUp 0.5s ease-out; }
+@keyframes slideUp { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
+input[type="file"] { display: none; }
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+.allergen-chip { transition: all 0.2s ease; }
+.allergen-chip:active { transform: scale(0.95); }
+.confidence-bar { transition: width 0.8s ease-out; }
+</style>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        brand: { 50:'#eef2ff',100:'#e0e7ff',200:'#c7d2fe',300:'#a5b4fc',400:'#818cf8',500:'#6366f1',600:'#4f46e5',700:'#4338ca',800:'#3730a3',900:'#312e81' }
+      }
+    }
+  }
+}
+</script>
+</head>
+<body class="gradient-bg min-h-screen text-white">
+
+<div x-data="allergyApp()" x-init="init()" x-cloak class="max-w-lg mx-auto min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="px-4 pt-6 pb-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <div class="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center text-xl">🛡️</div>
+      <div>
+        <h1 class="text-lg font-bold leading-tight">Allergy‑Aware</h1>
+        <p class="text-xs text-gray-400 -mt-0.5">Meal Scanner</p>
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button @click="showHistory = true" class="w-10 h-10 rounded-xl card-glass flex items-center justify-center text-lg hover:bg-white/10 transition">📋</button>
+      <button @click="showProfile = true" class="w-10 h-10 rounded-xl card-glass flex items-center justify-center text-lg hover:bg-white/10 transition">
+        <span x-show="allergyProfile.length === 0" class="relative">⚙️<span class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"></span></span>
+        <span x-show="allergyProfile.length > 0">⚙️</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Onboarding hint -->
+  <div x-show="allergyProfile.length === 0 && !showProfile && currentView === 'home'" class="mx-4 mb-3 fade-in">
+    <div class="card-glass rounded-2xl p-4 border-brand-500/30">
+      <p class="text-sm text-brand-200">👋 <strong>Welcome!</strong> Set up your allergy profile first for personalized scanning.</p>
+      <button @click="showProfile = true" class="mt-2 text-sm font-semibold text-brand-400 hover:text-brand-300 transition">Set up profile →</button>
+    </div>
+  </div>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 px-4 pb-6 overflow-y-auto">
+
+    <!-- HOME VIEW -->
+    <div x-show="currentView === 'home'" class="space-y-4">
+
+      <!-- Active Allergies Display -->
+      <div x-show="allergyProfile.length > 0" class="fade-in">
+        <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider font-semibold">Your Allergens</p>
+        <div class="flex flex-wrap gap-1.5">
+          <template x-for="a in allergyProfile" :key="a.name">
+            <span class="px-2.5 py-1 rounded-full text-xs font-medium" :class="a.severity === 'severe' ? 'bg-red-500/20 text-red-300 border border-red-500/30' : a.severity === 'moderate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'" x-text="a.name"></span>
+          </template>
+        </div>
+      </div>
+
+      <!-- Scan Buttons -->
+      <div class="space-y-3 pt-2">
+        <p class="text-center text-gray-400 text-sm">Snap a dish or menu to scan for allergens</p>
+
+        <!-- Camera Button -->
+        <button @click="$refs.cameraInput.click()" class="w-full py-5 rounded-2xl bg-brand-500 hover:bg-brand-600 transition font-bold text-lg flex items-center justify-center gap-3 pulse-scan active:scale-[0.98]">
+          📸 Scan a Dish
+        </button>
+        <input type="file" x-ref="cameraInput" accept="image/*" capture="environment" @change="handleImage($event)">
+
+        <!-- Upload Button -->
+        <button @click="$refs.uploadInput.click()" class="w-full py-4 rounded-2xl card-glass hover:bg-white/10 transition font-semibold flex items-center justify-center gap-3 active:scale-[0.98]">
+          📤 Upload Photo
+        </button>
+        <input type="file" x-ref="uploadInput" accept="image/*" @change="handleImage($event)">
+
+        <!-- Menu Text Input -->
+        <button @click="showMenuInput = !showMenuInput" class="w-full py-4 rounded-2xl card-glass hover:bg-white/10 transition font-semibold flex items-center justify-center gap-3 active:scale-[0.98]">
+          📝 Type Menu Items
+        </button>
+
+        <div x-show="showMenuInput" x-transition class="space-y-3">
+          <textarea x-model="menuText" class="w-full rounded-xl bg-white/5 border border-white/10 p-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-brand-500 resize-none" rows="3" placeholder="Paste or type menu items, ingredients, or dish names..."></textarea>
+          <button @click="analyzeMenuText()" :disabled="!menuText.trim() || scanning" class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-40 transition font-semibold text-sm">
+            Analyze Menu Text
+          </button>
+        </div>
+      </div>
+
+      <!-- Recent Scans Preview -->
+      <div x-show="scanHistory.length > 0" class="pt-4">
+        <p class="text-xs text-gray-500 mb-3 uppercase tracking-wider font-semibold">Recent Scans</p>
+        <div class="space-y-2">
+          <template x-for="(scan, idx) in scanHistory.slice(0,3)" :key="scan.id">
+            <button @click="viewScanResult(scan)" class="w-full card-glass rounded-xl p-3 flex items-center gap-3 hover:bg-white/10 transition text-left">
+              <div class="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 bg-white/5">
+                <img x-show="scan.imageUrl" :src="scan.imageUrl" class="w-full h-full object-cover" alt="">
+                <div x-show="!scan.imageUrl" class="w-full h-full flex items-center justify-center text-xl">📝</div>
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-semibold truncate" x-text="scan.dishName || 'Menu Analysis'"></p>
+                <p class="text-xs text-gray-400" x-text="timeAgo(scan.timestamp)"></p>
+              </div>
+              <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" :class="getRiskClass(scan.riskScore)" x-text="scan.riskScore"></div>
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCANNING VIEW -->
+    <div x-show="currentView === 'scanning'" class="flex flex-col items-center justify-center py-12 space-y-6">
+      <div class="relative">
+        <div x-show="capturedImageUrl" class="w-48 h-48 rounded-2xl overflow-hidden border-2 border-brand-500/50">
+          <img :src="capturedImageUrl" class="w-full h-full object-cover" alt="">
+        </div>
+        <div x-show="!capturedImageUrl" class="w-48 h-48 rounded-2xl card-glass flex items-center justify-center">
+          <span class="text-5xl">📝</span>
+        </div>
+        <div class="absolute inset-0 rounded-2xl border-2 border-brand-400 animate-pulse"></div>
+      </div>
+      <div class="text-center space-y-2">
+        <div class="flex items-center gap-2 justify-center">
+          <svg class="animate-spin h-5 w-5 text-brand-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+          <p class="font-semibold text-brand-300" x-text="scanStatus"></p>
+        </div>
+        <p class="text-xs text-gray-500">This may take a moment...</p>
+      </div>
+    </div>
+
+    <!-- RESULTS VIEW -->
+    <div x-show="currentView === 'results' && currentResult" class="space-y-4 slide-up">
+      <!-- Back button -->
+      <button @click="currentView = 'home'" class="flex items-center gap-1 text-sm text-gray-400 hover:text-white transition mb-2">
+        ← Back
+      </button>
+
+      <!-- Image preview -->
+      <div x-show="currentResult?.imageUrl" class="relative rounded-2xl overflow-hidden">
+        <img :src="currentResult?.imageUrl" class="w-full max-h-48 object-cover" alt="">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
+        <div class="absolute bottom-3 left-3">
+          <p class="font-bold text-lg" x-text="currentResult?.dishName || 'Scan Result'"></p>
+        </div>
+      </div>
+
+      <!-- Risk Score Card -->
+      <div class="rounded-2xl p-4 text-center" :class="getRiskClass(currentResult?.riskScore)">
+        <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Allergen Risk Score</p>
+        <p class="text-5xl font-extrabold my-1" x-text="currentResult?.riskScore + '/10'"></p>
+        <p class="text-sm font-medium opacity-90" x-text="getRiskLabel(currentResult?.riskScore)"></p>
+      </div>
+
+      <!-- Disclaimer -->
+      <div class="card-glass rounded-xl p-3 border-amber-500/30">
+        <p class="text-xs text-amber-300">⚠️ <strong>Disclaimer:</strong> This is an AI-assisted tool and not a medical device. Always confirm ingredients with staff. When in doubt, avoid the dish.</p>
+      </div>
+
+      <!-- Detected Ingredients -->
+      <div class="card-glass rounded-2xl p-4 space-y-3">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-gray-400">🔍 Detected Ingredients</h3>
+        <div class="space-y-2">
+          <template x-for="ing in (currentResult?.ingredients || [])" :key="ing.name">
+            <div class="flex items-center gap-3">
+              <span class="text-lg" x-text="ing.isAllergen ? '🚨' : ing.isSuspect ? '⚠️' : '✅'"></span>
+              <div class="flex-1">
+                <p class="text-sm font-medium" :class="ing.isAllergen ? 'text-red-300' : ing.isSuspect ? 'text-amber-300' : 'text-gray-200'" x-text="ing.name"></p>
+                <p x-show="ing.note" class="text-xs text-gray-500" x-text="ing.note"></p>
+              </div>
+              <div class="w-20">
+                <div class="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                  <div class="h-full rounded-full confidence-bar" :class="ing.confidence > 80 ? 'bg-green-400' : ing.confidence > 50 ? 'bg-amber-400' : 'bg-red-400'" :style="'width:' + ing.confidence + '%'"></div>
+                </div>
+                <p class="text-[10px] text-gray-500 mt-0.5 text-right" x-text="ing.confidence + '% conf'"></p>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Flagged Allergens -->
+      <div x-show="(currentResult?.flaggedAllergens || []).length > 0" class="card-glass rounded-2xl p-4 space-y-3 border-red-500/20">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-red-400">🚨 Flagged Allergens</h3>
+        <div class="space-y-2">
+          <template x-for="flag in (currentResult?.flaggedAllergens || [])" :key="flag.allergen">
+            <div class="bg-red-500/10 rounded-xl p-3">
+              <p class="font-semibold text-red-300 text-sm" x-text="flag.allergen"></p>
+              <p class="text-xs text-gray-400 mt-1" x-text="flag.reason"></p>
+              <p class="text-xs text-gray-500 mt-1" x-text="'Found in: ' + flag.sources.join(', ')"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Hidden Allergen Risks -->
+      <div x-show="(currentResult?.hiddenRisks || []).length > 0" class="card-glass rounded-2xl p-4 space-y-3 border-amber-500/20">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-amber-400">⚠️ Possible Hidden Allergens</h3>
+        <div class="space-y-2">
+          <template x-for="risk in (currentResult?.hiddenRisks || [])" :key="risk.allergen">
+            <div class="bg-amber-500/10 rounded-xl p-3">
+              <p class="font-semibold text-amber-300 text-sm" x-text="risk.allergen"></p>
+              <p class="text-xs text-gray-400 mt-1" x-text="risk.explanation"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Safer Substitutions -->
+      <div x-show="(currentResult?.substitutions || []).length > 0" class="card-glass rounded-2xl p-4 space-y-3">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-green-400">💡 Safer Alternatives</h3>
+        <div class="space-y-2">
+          <template x-for="sub in (currentResult?.substitutions || [])" :key="sub.original">
+            <div class="flex items-start gap-2">
+              <span class="text-sm mt-0.5">🔄</span>
+              <div>
+                <p class="text-sm"><span class="text-red-300 line-through" x-text="sub.original"></span> → <span class="text-green-300 font-medium" x-text="sub.alternative"></span></p>
+                <p class="text-xs text-gray-500" x-text="sub.note"></p>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Questions for Staff -->
+      <div x-show="(currentResult?.staffQuestions || []).length > 0" class="card-glass rounded-2xl p-4 space-y-3">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-brand-400">💬 Ask the Kitchen</h3>
+        <div class="space-y-2">
+          <template x-for="(q, qi) in (currentResult?.staffQuestions || [])" :key="qi">
+            <div class="bg-brand-500/10 rounded-xl p-3 flex items-start gap-2">
+              <span class="text-brand-300 font-bold text-sm" x-text="(qi+1) + '.'"></span>
+              <p class="text-sm text-brand-200" x-text="q"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Feedback -->
+      <div class="card-glass rounded-2xl p-4 space-y-3">
+        <h3 class="font-bold text-sm uppercase tracking-wider text-gray-400">📝 Was this accurate?</h3>
+        <div class="flex gap-2">
+          <button @click="submitFeedback('accurate')" class="flex-1 py-3 rounded-xl bg-green-500/20 hover:bg-green-500/30 transition text-green-300 font-semibold text-sm active:scale-[0.97]">👍 Accurate</button>
+          <button @click="submitFeedback('missed')" class="flex-1 py-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 transition text-amber-300 font-semibold text-sm active:scale-[0.97]">🤔 Missed Something</button>
+          <button @click="submitFeedback('wrong')" class="flex-1 py-3 rounded-xl bg-red-500/20 hover:bg-red-500/30 transition text-red-300 font-semibold text-sm active:scale-[0.97]">👎 Inaccurate</button>
+        </div>
+        <p x-show="feedbackGiven" class="text-xs text-green-400 text-center fade-in">✅ Thanks! Your feedback helps improve future scans.</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ALLERGY PROFILE MODAL -->
+  <div x-show="showProfile" x-transition.opacity class="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4" @click.self="showProfile = false">
+    <div class="bg-slate-900 rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 space-y-4 slide-up" @click.stop>
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-bold">⚙️ Allergy Profile</h2>
+        <button @click="showProfile = false" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition">✕</button>
+      </div>
+
+      <p class="text-sm text-gray-400">Select your allergies and intolerances. Tap to toggle, long-press for severity.</p>
+
+      <!-- Common Allergens -->
+      <div>
+        <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Common Allergens</p>
+        <div class="flex flex-wrap gap-2">
+          <template x-for="allergen in commonAllergens" :key="allergen">
+            <button @click="toggleAllergen(allergen)" class="allergen-chip px-3 py-2 rounded-xl text-sm font-medium transition" :class="isAllergenActive(allergen) ? getSeverityChipClass(getAllergenSeverity(allergen)) : 'bg-white/5 text-gray-400 hover:bg-white/10'">
+              <span x-text="allergenEmoji(allergen) + ' ' + allergen"></span>
+              <span x-show="isAllergenActive(allergen)" class="ml-1 text-[10px] uppercase" x-text="getAllergenSeverity(allergen)"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <!-- Severity selector for active allergen -->
+      <div x-show="selectedAllergenForSeverity" class="card-glass rounded-xl p-3 space-y-2 fade-in">
+        <p class="text-sm font-medium">Severity for <span class="text-brand-300" x-text="selectedAllergenForSeverity"></span>:</p>
+        <div class="flex gap-2">
+          <button @click="setAllergenSeverity('mild')" class="flex-1 py-2 rounded-lg bg-blue-500/20 text-blue-300 text-sm font-medium hover:bg-blue-500/30 transition">Mild</button>
+          <button @click="setAllergenSeverity('moderate')" class="flex-1 py-2 rounded-lg bg-amber-500/20 text-amber-300 text-sm font-medium hover:bg-amber-500/30 transition">Moderate</button>
+          <button @click="setAllergenSeverity('severe')" class="flex-1 py-2 rounded-lg bg-red-500/20 text-red-300 text-sm font-medium hover:bg-red-500/30 transition">Severe</button>
+        </div>
+      </div>
+
+      <!-- Custom allergen -->
+      <div class="flex gap-2">
+        <input x-model="customAllergen" @keydown.enter="addCustomAllergen()" class="flex-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-brand-500" placeholder="Add custom allergen...">
+        <button @click="addCustomAllergen()" class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 transition text-sm font-semibold">Add</button>
+      </div>
+
+      <button @click="saveProfile(); showProfile = false" class="w-full py-3 rounded-xl bg-brand-500 hover:bg-brand-600 transition font-bold text-lg">
+        💾 Save Profile
+      </button>
+    </div>
+  </div>
+
+  <!-- HISTORY MODAL -->
+  <div x-show="showHistory" x-transition.opacity class="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4" @click.self="showHistory = false">
+    <div class="bg-slate-900 rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 space-y-4 slide-up" @click.stop>
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-bold">📋 Scan History</h2>
+        <button @click="showHistory = false" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition">✕</button>
+      </div>
+
+      <div x-show="scanHistory.length === 0" class="text-center py-8">
+        <p class="text-4xl mb-2">🔍</p>
+        <p class="text-gray-400 text-sm">No scans yet. Take a photo to get started!</p>
+      </div>
+
+      <div class="space-y-2">
+        <template x-for="scan in scanHistory" :key="scan.id">
+          <button @click="viewScanResult(scan); showHistory = false" class="w-full card-glass rounded-xl p-3 flex items-center gap-3 hover:bg-white/10 transition text-left">
+            <div class="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-white/5">
+              <img x-show="scan.imageUrl" :src="scan.imageUrl" class="w-full h-full object-cover" alt="">
+              <div x-show="!scan.imageUrl" class="w-full h-full flex items-center justify-center text-xl">📝</div>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-semibold truncate" x-text="scan.dishName || 'Menu Analysis'"></p>
+              <p class="text-xs text-gray-400" x-text="new Date(scan.timestamp).toLocaleDateString() + ' ' + new Date(scan.timestamp).toLocaleTimeString()"></p>
+              <p class="text-xs text-gray-500" x-text="(scan.flaggedAllergens?.length || 0) + ' allergens flagged'"></p>
+            </div>
+            <div class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold" :class="getRiskClass(scan.riskScore)" x-text="scan.riskScore"></div>
+          </button>
+        </template>
+      </div>
+
+      <button x-show="scanHistory.length > 0" @click="if(confirm('Clear all history?')){scanHistory=[];saveHistory()}" class="w-full py-2 text-sm text-red-400 hover:text-red-300 transition">
+        🗑️ Clear History
+      </button>
+    </div>
+  </div>
+
+  <!-- Error Toast -->
+  <div x-show="errorMessage" x-transition class="fixed bottom-4 left-4 right-4 max-w-lg mx-auto bg-red-900/90 backdrop-blur border border-red-500/30 rounded-2xl p-4 z-50">
+    <div class="flex items-start gap-3">
+      <span class="text-xl">❌</span>
+      <div class="flex-1">
+        <p class="text-sm font-medium text-red-200" x-text="errorMessage"></p>
+      </div>
+      <button @click="errorMessage = ''" class="text-red-400 hover:text-white">✕</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// Global tracking variables
+window.aiTotalInputTokens = 0;
+window.aiTotalOutputTokens = 0;
+window.aiTotalTime = 0;
+window.aiAliasTime = {};
+
+function allergyApp() {
+  return {
+    currentView: 'home',
+    showProfile: false,
+    showHistory: false,
+    showMenuInput: false,
+    scanning: false,
+    scanStatus: 'Analyzing...',
+    errorMessage: '',
+    feedbackGiven: false,
+    menuText: '',
+    customAllergen: '',
+    selectedAllergenForSeverity: null,
+    capturedImageUrl: null,
+    currentResult: null,
+    allergyProfile: [],
+    scanHistory: [],
+
+    commonAllergens: [
+      'Peanuts', 'Tree Nuts', 'Milk', 'Eggs', 'Wheat', 'Gluten',
+      'Soy', 'Fish', 'Shellfish', 'Sesame', 'Mustard', 'Celery',
+      'Lupin', 'Mollusks', 'Sulfites', 'Corn', 'Nightshades', 'Latex'
+    ],
+
+    init() {
+      const savedProfile = localStorage.getItem('allergyProfile');
+      if (savedProfile) this.allergyProfile = JSON.parse(savedProfile);
+
+      const savedHistory = localStorage.getItem('scanHistory');
+      if (savedHistory) this.scanHistory = JSON.parse(savedHistory);
+    },
+
+    allergenEmoji(name) {
+      const emojis = {
+        'Peanuts': '🥜', 'Tree Nuts': '🌰', 'Milk': '🥛', 'Eggs': '🥚',
+        'Wheat': '🌾', 'Gluten': '🌾', 'Soy': '🫘', 'Fish': '🐟',
+        'Shellfish': '🦐', 'Sesame': '🫘', 'Mustard': '🟡', 'Celery': '🥬',
+        'Lupin': '🌸', 'Mollusks': '🦑', 'Sulfites': '🧪', 'Corn': '🌽',
+        'Nightshades': '🍅', 'Latex': '🧤'
+      };
+      return emojis[name] || '⚠️';
+    },
+
+    toggleAllergen(name) {
+      const idx = this.allergyProfile.findIndex(a => a.name === name);
+      if (idx >= 0) {
+        this.selectedAllergenForSeverity = name;
+      } else {
+        this.allergyProfile.push({ name, severity: 'moderate' });
+        this.selectedAllergenForSeverity = name;
+      }
+    },
+
+    isAllergenActive(name) {
+      return this.allergyProfile.some(a => a.name === name);
+    },
+
+    getAllergenSeverity(name) {
+      const a = this.allergyProfile.find(a => a.name === name);
+      return a ? a.severity : 'moderate';
+    },
+
+    setAllergenSeverity(severity) {
+      const name = this.selectedAllergenForSeverity;
+      const idx = this.allergyProfile.findIndex(a => a.name === name);
+      if (idx >= 0) {
+        if (this.allergyProfile[idx].severity === severity) {
+          this.allergyProfile.splice(idx, 1);
+        } else {
+          this.allergyProfile[idx].severity = severity;
+        }
+      } else {
+        this.allergyProfile.push({ name, severity });
+      }
+      this.selectedAllergenForSeverity = null;
+    },
+
+    getSeverityChipClass(severity) {
+      return severity === 'severe' ? 'bg-red-500/20 text-red-300 border border-red-500/30' :
+             severity === 'moderate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' :
+             'bg-blue-500/20 text-blue-300 border border-blue-500/30';
+    },
+
+    addCustomAllergen() {
+      const name = this.customAllergen.trim();
+      if (!name) return;
+      if (!this.allergyProfile.some(a => a.name.toLowerCase() === name.toLowerCase())) {
+        this.allergyProfile.push({ name, severity: 'moderate' });
+      }
+      this.customAllergen = '';
+    },
+
+    saveProfile() {
+      localStorage.setItem('allergyProfile', JSON.stringify(this.allergyProfile));
+    },
+
+    saveHistory() {
+      localStorage.setItem('scanHistory', JSON.stringify(this.scanHistory));
+    },
+
+    getRiskClass(score) {
+      if (score >= 8) return 'risk-high';
+      if (score >= 5) return 'risk-medium';
+      if (score >= 2) return 'risk-low';
+      return 'risk-safe';
+    },
+
+    getRiskLabel(score) {
+      if (score >= 8) return '🚫 HIGH RISK — Avoid this dish';
+      if (score >= 5) return '⚠️ MODERATE RISK — Proceed with caution';
+      if (score >= 2) return '✅ LOW RISK — Likely safe with verification';
+      return '🟢 VERY LOW RISK — Appears safe';
+    },
+
+    timeAgo(ts) {
+      const diff = Date.now() - ts;
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return 'Just now';
+      if (mins < 60) return mins + 'm ago';
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return hrs + 'h ago';
+      return Math.floor(hrs / 24) + 'd ago';
+    },
+
+    viewScanResult(scan) {
+      this.currentResult = scan;
+      this.feedbackGiven = false;
+      this.currentView = 'results';
+    },
+
+    async handleImage(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      // Convert to base64
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        const base64Full = e.target.result;
+        const base64Data = base64Full.split(',')[1];
+        this.capturedImageUrl = base64Full;
+        event.target.value = '';
+
+        // Upload image first
+        this.currentView = 'scanning';
+        this.scanStatus = 'Uploading image...';
+        this.scanning = true;
+
+        try {
+          const imageKey = 'meal_scan_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+          await fetch('https://16504442930.work/write', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: imageKey, value: base64Data })
+          });
+
+          const imageUrl = `https://16504442930.work/serve_image?key=${imageKey}`;
+
+          this.scanStatus = 'Identifying ingredients...';
+          await this.analyzeImage(imageUrl, base64Full);
+        } catch (err) {
+          await this.handleError(err, 'image upload');
+        }
+      };
+      reader.readAsDataURL(file);
+    },
+
+    async callAI(prompt, alias = 'genericAI', extraParams = {}) {
+      const startTime = Date.now();
+      let lastError = null;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const body = {
+            alias,
+            params: { prompt, ...extraParams }
+          };
+
+          const resp = await fetch('https://16504442930.work/run_prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+
+          if (!resp.ok) {
+            const errText = await resp.text();
+            throw new Error(`API error ${resp.status}: ${errText}`);
+          }
+
+          const data = await resp.json();
+          const elapsed = Date.now() - startTime;
+
+          // Track tokens/time
+          window.aiTotalInputTokens += (data.input_tokens || 0);
+          window.aiTotalOutputTokens += (data.output_tokens || 0);
+          window.aiTotalTime += elapsed;
+          if (!window.aiAliasTime[alias]) window.aiAliasTime[alias] = 0;
+          window.aiAliasTime[alias] += elapsed;
+
+          return data;
+        } catch (err) {
+          lastError = err;
+          if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+        }
+      }
+
+      // Format error message using AI
+      try {
+        const errResp = await fetch('https://16504442930.work/run_prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            alias: 'genericAI',
+            params: {
+              prompt: `Reformat this error message to be user-friendly and helpful. Include the original error for debugging. Error: "${lastError?.message || lastError}". Return JSON with key "friendlyMessage" as a string.`
+            }
+          })
+        });
+        const errData = await errResp.json();
+        throw new Error(errData.friendlyMessage || lastError.message);
+      } catch (e2) {
+        throw lastError;
+      }
+    },
+
+    async analyzeImage(imageUrl, base64Preview) {
+      try {
+        const allergyList = this.allergyProfile.map(a => `${a.name} (${a.severity})`).join(', ') || 'None specified';
+
+        this.scanStatus = 'Analyzing dish contents...';
+
+        const prompt = `You are an expert food allergen analyst. Analyze the food image at this URL: ${imageUrl}
+
+The user has these allergies/intolerances: ${allergyList}
+
+Analyze the image and identify the dish and all visible and likely ingredients. For each ingredient, assess whether it contains or may contain any of the user's allergens. Consider hidden allergens (e.g., dairy in sauces, wheat in breading, nuts in pesto, soy in dressings, eggs in pasta).
+
+Return a JSON object with EXACTLY this structure:
+{
+  "dishName": string (name of the dish),
+  "ingredients": [
+    {
+      "name": string (ingredient name),
+      "isAllergen": boolean (true if it directly matches a user allergen),
+      "isSuspect": boolean (true if it might contain a hidden allergen),
+      "confidence": number (0-100 confidence in detection),
+      "note": string (brief note about allergen concern, or empty string)
+    }
+  ],
+  "flaggedAllergens": [
+    {
+      "allergen": string (allergen name),
+      "reason": string (why it was flagged),
+      "sources": [string] (which ingredients contain it)
+    }
+  ],
+  "hiddenRisks": [
+    {
+      "allergen": string,
+      "explanation": string (why this might be hidden in the dish)
+    }
+  ],
+  "substitutions": [
+    {
+      "original": string (problematic ingredient),
+      "alternative": string (safer substitute),
+      "note": string (brief tip)
+    }
+  ],
+  "staffQuestions": [string] (3-5 specific questions to ask kitchen staff about allergens in this dish),
+  "riskScore": number (1-10, where 10 is highest risk based on the user's specific allergies)
+}
+
+Be thorough. Consider cross-contamination. If no allergens found, still provide helpful analysis. Always return valid JSON.`;
+
+        const result = await this.callAI(prompt, 'genericAI', { image: imageUrl });
+
+        let parsed = result;
+        // Try to extract the actual response data
+        if (typeof result === 'object') {
+          // The API might wrap the response
+          if (result.dishName) {
+            parsed = result;
+          } else if (result.response) {
+            parsed = typeof result.response === 'string' ? JSON.parse(result.response) : result.response;
+          } else if (result.result) {
+            parsed = typeof result.result === 'string' ? JSON.parse(result.result) : result.result;
+          } else if (result.data) {
+            parsed = typeof result.data === 'string' ? JSON.parse(result.data) : result.data;
+          } else {
+            // Try to find the first key that has the expected structure
+            for (const key of Object.keys(result)) {
+              if (typeof result[key] === 'object' && result[key]?.dishName) {
+                parsed = result[key];
+                break;
+              }
+            }
+          }
+        }
+
+        const scanResult = {
+          id: Date.now().toString(),
+          timestamp: Date.now(),
+          imageUrl: base64Preview,
+          dishName: parsed.dishName || 'Unknown Dish',
+          ingredients: parsed.ingredients || [],
+          flaggedAllergens: parsed.flaggedAllergens || [],
+          hiddenRisks: parsed.hiddenRisks || [],
+          substitutions: parsed.substitutions || [],
+          staffQuestions: parsed.staffQuestions || [],
+          riskScore: Math.min(10, Math.max(1, parsed.riskScore || 5))
+        };
+
+        this.currentResult = scanResult;
+        this.scanHistory.unshift(scanResult);
+        if (this.scanHistory.length > 50) this.scanHistory = this.scanHistory.slice(0, 50);
+        this.saveHistory();
+        this.currentView = 'results';
+        this.scanning = false;
+        this.feedbackGiven = false;
+
+      } catch (err) {
+        await this.handleError(err, 'image analysis');
+      }
+    },
+
+    async analyzeMenuText() {
+      if (!this.menuText.trim()) return;
+      this.scanning = true;
+      this.capturedImageUrl = null;
+      this.currentView = 'scanning';
+      this.scanStatus = 'Parsing menu items...';
+
+      try {
+        const allergyList = this.allergyProfile.map(a => `${a.name} (${a.severity})`).join(', ') || 'None specified';
+
+        const prompt = `You are an expert food allergen analyst. The user has these allergies/intolerances: ${allergyList}
+
+Analyze this menu text/dish description for allergen risks:
+"""
+${this.menuText}
+"""
+
+Identify all ingredients that are mentioned or commonly used in these dishes. For each, assess allergen risk for the user. Consider hidden allergens in sauces, seasonings, cooking methods, and common restaurant practices.
+
+Return a JSON object with EXACTLY this structure:
+{
+  "dishName": string (summarize what was analyzed),
+  "ingredients": [
+    {
+      "name": string (ingredient name),
+      "isAllergen": boolean (true if it directly matches a user allergen),
+      "isSuspect": boolean (true if it might contain a hidden allergen),
+      "confidence": number (0-100),
+      "note": string (brief note about allergen concern, or empty string)
+    }
+  ],
+  "flaggedAllergens": [
+    {
+      "allergen": string,
+      "reason": string,
+      "sources": [string]
+    }
+  ],
+  "hiddenRisks": [
+    {
+      "allergen": string,
+      "explanation": string
+    }
+  ],
+  "substitutions": [
+    {
+      "original": string,
+      "alternative": string,
+      "note": string
+    }
+  ],
+  "staffQuestions": [string] (3-5 specific questions to ask kitchen staff),
+  "riskScore": number (1-10, where 10 is highest risk)
+}
+
+Be thorough and consider cross-contamination risks. Always return valid JSON.`;
+
+        this.scanStatus = 'Checking for allergens...';
+        const result = await this.callAI(prompt);
+
+        let parsed = result;
+        if (typeof result === 'object') {
+          if (result.dishName) {
+            parsed = result;
+          } else if (result.response) {
+            parsed = typeof result.response === 'string' ? JSON.parse(result.response) : result.response;
+          } else if (result.result) {
+            parsed = typeof result.result === 'string' ? JSON.parse(result.result) : result.result;
+          } else if (result.data) {
+            parsed = typeof result.data === 'string' ? JSON.parse(result.data) : result.data;
+          } else {
+            for (const key of Object.keys(result)) {
+              if (typeof result[key] === 'object' && result[key]?.dishName) {
+                parsed = result[key];
+                break;
+              }
+            }
+          }
+        }
+
+        const scanResult = {
+          id: Date.now().toString(),
+          timestamp: Date.now(),
+          imageUrl: null,
+          dishName: parsed.dishName || 'Menu Analysis',
+          ingredients: parsed.ingredients || [],
+          flaggedAllergens: parsed.flaggedAllergens || [],
+          hiddenRisks: parsed.hiddenRisks || [],
+          substitutions: parsed.substitutions || [],
+          staffQuestions: parsed.staffQuestions || [],
+          riskScore: Math.min(10, Math.max(1, parsed.riskScore || 5))
+        };
+
+        this.currentResult = scanResult;
+        this.scanHistory.unshift(scanResult);
+        if (this.scanHistory.length > 50) this.scanHistory = this.scanHistory.slice(0, 50);
+        this.saveHistory();
+        this.currentView = 'results';
+        this.scanning = false;
+        this.feedbackGiven = false;
+        this.menuText = '';
+        this.showMenuInput = false;
+
+      } catch (err) {
+        await this.handleError(err, 'menu analysis');
+      }
+    },
+
+    async handleError(err, context) {
+      this.scanning = false;
+      this.currentView = 'home';
+
+      try {
+        const errResult = await this.callAI(
+          `Reformat this error message to be user-friendly and empower the user to fix it. Context: "${context}". Error: "${err.message}". Full details: ${JSON.stringify(err)}. Return JSON with key "friendlyMessage" as a string.`
+        );
+        let msg = errResult.friendlyMessage || errResult.response?.friendlyMessage || errResult.result?.friendlyMessage;
+        this.errorMessage = msg || `Something went wrong during ${context}. Please try again. (${err.message})`;
+      } catch (e2) {
+        this.errorMessage = `Something went wrong during ${context}. Please check your connection and try again. Error: ${err.message}`;
+      }
+
+      setTimeout(() => this.errorMessage = '', 8000);
+    },
+
+    submitFeedback(type) {
+      this.feedbackGiven = true;
+      // Store feedback for learning
+      if (this.currentResult) {
+        const feedbackData = {
+          scanId: this.currentResult.id,
+          feedback: type,
+          timestamp: Date.now()
+        };
+        let feedbacks = JSON.parse(localStorage.getItem('scanFeedback') || '[]');
+        feedbacks.push(feedbackData);
+        localStorage.setItem('scanFeedback', JSON.stringify(feedbacks));
+      }
+    }
+  };
+}
+</script>
+
+</body>
+</html>
